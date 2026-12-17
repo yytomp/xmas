@@ -4,6 +4,8 @@ A bilingual (English / 中文) invitation and potluck sign-up for a Christmas Da
 
 **Live page:** https://yytomp.github.io/xmas/
 
+![Uploading image.png…]()
+
 Guests open the link, see the menu, and claim what they'll bring. Everyone sees who's coming and what's taken. No login needed.
 
 ## What it does
