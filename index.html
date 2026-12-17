@@ -96,6 +96,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--mango);outline-
 .chip{background:var(--leaf);border-radius:99px;padding:6px 14px;font-weight:700}
 .host-chip{background:var(--mango);color:#3a2a00}
 .chips .empty{align-self:center;color:var(--soft)}
+.ownform{margin-top:4px}
 .note{margin:16px 0 0;padding:12px 14px;border-radius:14px;background:#fff3c9;color:#4a3a00;font-size:15px;display:none}
 .note.on{display:block}
 .foot{color:#d6e8dc;text-align:center;font-size:14px;margin-top:18px}
@@ -110,6 +111,16 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--mango);outline-
 <p>The host is making the cold-pot skewers. Pick one dish or extra and tap "I'll bring it". Coming as a pair? One claim covers you both. Everyone sees what's taken. <span class="zh">冷锅串串主人来做，其他点“我来带”认领。两个人一起来认领一样就好，大家都能看到。</span></p>
 <div class="count"><div class="bar"><i id="bar"></i></div><span id="tally">0 / 7 claimed</span></div>
 <div id="menu"></div>
+<section class="dish" id="own">
+<h3>Bring your own dish <span class="zh">自带拿手菜</span></h3>
+<p>Got a signature dish? Add it here. No limit, the more the merrier. <span class="zh">有拿手菜？加在这里，不限数量。</span></p>
+<div id="ownlist"></div>
+<form class="form ownform" id="ownform">
+<input id="own-dish" maxlength="60" placeholder="Dish 菜名, e.g. dumplings 饺子" aria-label="Dish" required>
+<input id="own-name" maxlength="40" placeholder="Your name 你的名字" aria-label="Your name" required>
+<button class="btn" type="submit" id="own-btn" disabled>Add my dish 添加</button>
+</form>
+</section>
 <p class="note" id="note"></p>
 </main>
 <p class="foot">See you on the grass. Bring a hat and sunscreen. <span class="zh">记得带帽子和防晒！</span></p>
@@ -155,9 +166,11 @@ const takenPicks=except=>Object.entries(claims).filter(([k,c])=>k!==except&&c.pi
 const ALL=DISHES.flatMap(d=>d.slots.map(s=>({...s,dish:d})));
 const $=i=>document.getElementById(i);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let claims={},ready=false,busy=false,state={open:null,name:'',pick:''};
+let claims={},own=[],ready=false,busy=false,state={open:null,name:'',pick:''};
 const mine=()=>{try{return JSON.parse(localStorage.getItem('xmas-mine')||'{}')}catch(e){return{}}};
 const setMine=m=>{try{localStorage.setItem('xmas-mine',JSON.stringify(m))}catch(e){}};
+const myOwn=()=>{try{return JSON.parse(localStorage.getItem('xmas-own')||'[]')}catch(e){return[]}};
+const setMyOwn=a=>{try{localStorage.setItem('xmas-own',JSON.stringify(a))}catch(e){}};
 const savedName=()=>{try{return localStorage.getItem('xmas-name')||''}catch(e){return''}};
 
 function pickSelect(id){
@@ -179,7 +192,11 @@ function slotHTML(s){
 function render(){
  $('menu').innerHTML=DISHES.map(d=>`<section class="dish"><h3>${esc(d.en)} <span class="zh">${esc(d.zh)}</span>${d.host?'<span class="host">Host is making it · 主人做</span>':''}</h3><p>${esc(d.d)}</p>${d.slots.map(slotHTML).join('')}</section>`).join('');
  const ppl=[],seen=new Set([HOST.toLowerCase()]);
- Object.values(claims).sort((a,b)=>(a.at||0)-(b.at||0)).forEach(c=>String(c.name||'').split(/\s*(?:&|,|\+|和|、|\band\b)\s*/i).forEach(x=>{x=x.trim();const k=x.toLowerCase();if(x&&!seen.has(k)){seen.add(k);ppl.push(x)}}));
+ const mo=myOwn(),used=new Set();
+ $('ownlist').innerHTML=own.map(c=>{const e=mo.find(x=>!used.has(x.key)&&x.dish===c.pick&&x.name===c.name);if(e)used.add(e.key);
+  return `<div class="slot taken"><div class="what"><b>${esc(c.pick)}</b></div><span class="who">${esc(c.name)} is bringing it · <span class="zh">${esc(c.name)} 带</span></span>${e?`<button class="btn ghost" data-act="undo-own" data-k="${esc(e.key)}">Undo 取消</button>`:''}</div>`}).join('');
+ $('own-btn').disabled=!ready;
+ [...Object.values(claims),...own].sort((a,b)=>(a.at||0)-(b.at||0)).forEach(c=>String(c.name||'').split(/\s*(?:&|,|\+|和|、|\band\b)\s*/i).forEach(x=>{x=x.trim();const k=x.toLowerCase();if(x&&!seen.has(k)){seen.add(k);ppl.push(x)}}));
  $('pcount').textContent=ppl.length+1;
  $('ppl').innerHTML=`<span class="chip host-chip">${esc(HOST)}</span>`+(ppl.length?ppl.map(x=>`<span class="chip">${esc(x)}</span>`).join(''):'<span class="empty">Claim something to get your name here! 认领一样就会出现你的名字！</span>');
  const n=ALL.filter(s=>claims[s.id]).length;
@@ -189,13 +206,15 @@ function render(){
 }
 function note(t){const n=$('note');n.textContent=t;n.classList.toggle('on',!!t)}
 function setClaims(list){
- claims={};(list||[]).forEach(c=>{if(c&&c.slot)claims[c.slot]=c});
+ claims={};own=[];(list||[]).forEach(c=>{if(!c||!c.slot)return;if(c.slot==='own')own.push(c);else claims[c.slot]=c});
+ own.sort((a,b)=>(a.at||0)-(b.at||0));
  const m=mine();let changed=false;for(const k in m)if(!claims[k]){delete m[k];changed=true}if(changed)setMine(m);
  ready=true;
 }
 async function load(){
  if(!SCRIPT_URL){note('Not connected to the sign-up sheet yet. Add the Apps Script link at the top of the script. 还没连接到表格。');return}
  if(busy||state.open)return;
+ const ae=document.activeElement;if(ae&&(ae.id==='own-dish'||ae.id==='own-name')&&ready)return;
  try{
   const r=await fetch(SCRIPT_URL,{cache:'no-store'});const j=await r.json();
   if(j.ok){setClaims(j.claims);if($('note').dataset.err)note('');delete $('note').dataset.err;render()}
@@ -210,6 +229,12 @@ document.addEventListener('click',async e=>{
  const id=b.dataset.id,act=b.dataset.act;
  if(act==='open'){state.open=id;state.pick='';state.name=state.name||savedName();render()}
  if(act==='cancel'){state.open=null;render()}
+ if(act==='undo-own'){
+  const k=b.dataset.k;b.disabled=true;b.textContent='Undoing…';busy=true;
+  try{const j=await post({action:'undo',slot:'own',key:k});if(j.claims)setClaims(j.claims);if(j.ok){setMyOwn(myOwn().filter(x=>x.key!==k));note('Removed. 已取消。')}else note("Couldn't undo that. Ask the host. 无法取消，请联系主人。")}
+  catch(err){note("Couldn't reach the sheet. Try again. 网络错误，请重试。")}
+  busy=false;render();return;
+ }
  if(act==='undo'){
   const m=mine();if(!m[id])return;b.disabled=true;b.textContent='Undoing…';busy=true;
   try{const j=await post({action:'undo',slot:id,key:m[id]});if(j.claims)setClaims(j.claims);if(j.ok){delete m[id];setMine(m);note('Removed. 已取消。')}else note("Couldn't undo that. Ask the host. 无法取消，请联系主人。")}
@@ -220,7 +245,21 @@ document.addEventListener('click',async e=>{
 document.addEventListener('input',e=>{if(e.target.id&&e.target.id.startsWith('nm-'))state.name=e.target.value});
 document.addEventListener('change',e=>{if(e.target.id&&e.target.id.startsWith('pk-'))state.pick=e.target.value});
 document.addEventListener('submit',async e=>{
- e.preventDefault();const f=e.target,id=f.dataset.id,name=state.name.trim(),s=ALL.find(x=>x.id===id),pick=s.choose?state.pick:'';
+ e.preventDefault();
+ if(e.target.id==='ownform'){
+  const dish=$('own-dish').value.trim(),name=$('own-name').value.trim();if(!dish||!name)return;
+  const btn=$('own-btn');btn.disabled=true;btn.textContent='Saving… 保存中';busy=true;
+  const key=Math.random().toString(36).slice(2)+Date.now().toString(36);
+  try{
+   const j=await post({action:'claim',slot:'own',name,pick:dish,key});
+   if(j.ok){const a=myOwn();a.push({key,dish:dish.replace(/^[=+\-@]/,"'$&"),name:name.replace(/^[=+\-@]/,"'$&")});setMyOwn(a);try{localStorage.setItem('xmas-name',name)}catch(x){}$('own-dish').value='';note('Thanks '+name+'! '+dish+' added. 谢谢！已添加。')}
+   else if(j.error==='full')note('The list is full. Ask the host. 已满，请联系主人。');
+   else note("Couldn't save that. Try again. 保存失败，请重试。");
+   if(j.claims)setClaims(j.claims);
+  }catch(err){note("Couldn't reach the sheet. Check your connection and try again. 网络错误，请重试。")}
+  btn.textContent='Add my dish 添加';busy=false;render();return;
+ }
+ const f=e.target,id=f.dataset.id,name=state.name.trim(),s=ALL.find(x=>x.id===id),pick=s.choose?state.pick:'';
  if(!name||(s.choose&&!pick))return;
  if(pick&&pick!=='other'&&takenPicks(id).includes(pick)){note('Someone already picked that salad. Choose another! 这个沙拉已被选了，换一个吧！');render();return}
  const btn=f.querySelector('button[type=submit]');btn.disabled=true;btn.textContent='Saving… 保存中';busy=true;
@@ -235,7 +274,7 @@ document.addEventListener('submit',async e=>{
  }catch(err){note("Couldn't reach the sheet. Check your connection and try again. 网络错误，请重试。")}
  busy=false;render();
 });
-render();load();
+render();try{$('own-name').value=savedName()}catch(e){}load();
 setInterval(load,30000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
 }
